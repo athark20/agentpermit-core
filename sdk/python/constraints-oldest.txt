@@ -1,0 +1,9 @@
+# The oldest dependency versions the SDK supports. CI installs these (job "sdk-python-oldest") so the
+# lower bounds in pyproject.toml stay true. Raise a bound there and here together.
+httpx==0.27.0
+pydantic==2.7.4
+langchain-core==1.0.0
+langgraph==1.0.0
+# LangGraph's companion packages are versioned separately; these are the ones that match 1.0.0.
+langgraph-prebuilt==1.0.1
+langgraph-checkpoint==2.1.2

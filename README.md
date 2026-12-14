@@ -134,6 +134,29 @@ cd frontend/admin && npm install && npm run build
 
 Full Copilot Studio walkthrough: [`docs/COPILOT-STUDIO-RUNBOOK.md`](docs/COPILOT-STUDIO-RUNBOOK.md).
 
+## From Python (LangGraph, LangChain, or your own loop)
+
+Agents written in code use the Python SDK in [`sdk/python`](sdk/python):
+
+```python
+from agentpermit import AgentPermitClient, derive_idempotency_key
+
+with AgentPermitClient("http://localhost:8080", agent_id="demo-agent") as permit:
+    result = permit.request_action(
+        "Refund.Issue",
+        {"customerId": "CUST-1", "amount": 100, "currency": "AED", "reason": "Damaged item"},
+        idempotency_key=derive_idempotency_key("order-8841", "refund"),
+    )
+    print(result.outcome, result.receipt_number)
+```
+
+For LangGraph and LangChain, `governed_tools(permit, ["Refund.Issue"], on_approval="interrupt")` turns
+governed actions into agent tools: a call that needs sign-off pauses the graph, and resuming it after a person
+has decided continues without ever acting twice. The SDK also ships an in-memory test double for unit-testing
+an agent's handling of each decision. It starts with the whole action catalogue, so an agent for any domain
+(banking, healthcare, HR, finance and ten more) can be built and tested before a gateway is deployed.
+Guide: [`docs/PRO-CODE.md`](docs/PRO-CODE.md).
+
 ## How it works
 
 ```
@@ -154,6 +177,7 @@ agent → (about to act) → AgentPermit /api/actions/request
 | `backend/src/AgentPermit.Gateway` | The enforcement gateway + policy engine |
 | `frontend/admin` | Admin console (React + Vite) |
 | `power-platform/connector` | Copilot Studio custom connector definition |
+| `sdk/python` | Python SDK for pro-code agents (client, LangGraph/LangChain tools, test double) |
 | `config/catalog` | Action catalog (governable actions by domain) |
 | `docs` | Architecture, action catalog, Copilot Studio runbook |
 | `tests` | Gateway test suite |

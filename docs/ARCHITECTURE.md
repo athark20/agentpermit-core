@@ -145,6 +145,8 @@ The **real wall** against bypass is **target-side identity lockdown** (the targe
 
 All three resolve identity from the same APIM-forwarded headers and run the same enforcement pipeline. See [`MCP.md`](MCP.md).
 
+For agents written in Python, [`sdk/python`](../sdk/python) wraps the REST front door (and reads the action catalog through MCP `tools/list`): typed outcomes, retries that reuse the caller's idempotency key, approval polling, and governed tools for LangChain and LangGraph. See [`PRO-CODE.md`](PRO-CODE.md).
+
 ---
 
 ## 8. Deployment & environments
