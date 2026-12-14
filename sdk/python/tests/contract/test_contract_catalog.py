@@ -8,7 +8,11 @@ someone connects it, so they stop at the decision, which is the part an agent se
 
 from __future__ import annotations
 
-from agentpermit import Outcome
+import warnings
+
+import pytest
+
+from agentpermit import GatewayError, Outcome, RetryPolicy
 from agentpermit.testing import catalog
 
 from .conftest import Backend, key
@@ -119,3 +123,49 @@ def test_the_sample_policy_puts_a_person_in_front_of_high_and_critical_actions(b
         "Card.Block", catalog.sample_parameters("Card.Block"), idempotency_key=key("sample-restored")
     )
     assert restored.outcome is Outcome.DENIED and restored.reason_code == "POLICY_DENY"
+
+
+def test_an_allowed_action_with_no_connected_system_never_counts_as_done(backend: Backend) -> None:
+    """A gateway runs an allowed action through the system connected for its target.
+
+    A fresh gateway has nothing connected behind the catalogue's targets. Whatever it answers
+    then, the action has not run and the SDK must not say it has. Today the answer is a server
+    error with the request left where it was ("Current limits" in docs/PRO-CODE.md); the
+    warning below puts that in the test output for as long as it stays true.
+    """
+    if not backend.is_real:
+        pytest.skip("the test double has no target systems, so none can be left unconnected")
+    action = catalog.definition("LeaveRequest.Approve")  # LOW consequence: the sample policy allows it
+    targets = backend.http.get("/api/admin/targets")
+    assert targets.status_code == 200, targets.text
+    connected = {str(target.get("targetSystemCode", "")).upper() for target in targets.json() if target.get("enabled")}
+    if action["targetSystem"].upper() in connected:
+        pytest.skip(f"this gateway has a system connected for {action['targetSystem']}")
+
+    parameters = catalog.sample_parameters(action)
+    idempotency_key = key("unconnected")
+    with backend.policy(catalog.sample_policy()):
+        agent = backend.new_agent()
+        try:
+            single_attempt = backend.client(agent, retry=RetryPolicy(max_attempts=1))
+            first = single_attempt.request_action(action["actionId"], parameters, idempotency_key=idempotency_key)
+            assert first.outcome is not Outcome.EXECUTED, first.describe()
+            answer = f"{first.outcome.value} ({first.status}, {first.reason_code})"
+        except GatewayError as error:
+            answer = f"HTTP {error.status_code} {error.code}"
+
+        # The default client retries with the same key: it gets the request's state back, or the error again.
+        try:
+            again = backend.client(agent).request_action(
+                action["actionId"], parameters, idempotency_key=idempotency_key
+            )
+            assert again.outcome is not Outcome.EXECUTED, again.describe()
+            state = f"{again.outcome.value} ({again.status}, replayed={again.replayed})"
+        except GatewayError as error:
+            state = f"HTTP {error.status_code} {error.code}"
+
+    if answer.startswith("HTTP 5"):
+        warnings.warn(
+            f"An allowed action with no connected system answered {answer}. Asked again with the same key: {state}.",
+            stacklevel=1,
+        )
