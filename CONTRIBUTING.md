@@ -34,6 +34,11 @@ dotnet test  tests/AgentPermit.Gateway.Tests     # 226 tests should pass
 # frontend
 cd frontend/admin && npm install && npm run build
 
+# Python SDK (Python 3.10+)
+cd sdk/python && pip install -e ".[dev]"
+pytest && ruff check . && ruff format --check . && mypy
+python scripts/sync_catalog.py    # after changing anything under config/ or policies/
+
 # full local stack
 docker compose up      # gateway + console + a demo Copilot flow
 ```

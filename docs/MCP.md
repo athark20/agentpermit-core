@@ -53,3 +53,17 @@ schema validation). See `infrastructure/apim/api-policy.xml`.
   PROD APIM if/when MCP is promoted (DEV-only today).
 - Optional: Streamable-HTTP SSE + `Mcp-Session-Id` sessions for clients that require server-initiated
   streams (not needed for request/response tool use).
+
+## Known limits for generic MCP clients
+Two things stop an off-the-shelf MCP client, driving a model, from calling these tools as listed. Both are
+asserted by the Python SDK's contract tests (`sdk/python/tests/contract`):
+
+- **Tool names contain a dot** (the action id, e.g. `Refund.Issue`). The MCP specification allows that, but
+  the function-calling APIs of the major model providers accept only letters, digits, `_` and `-`, so the
+  client has to rename the tool before the model can use it.
+- **`agentId` is required in the arguments but is not in the tool's `inputSchema`.** `tools/call` without it is
+  answered `Invalid tool arguments: agentId is required.`, even for a caller with its own token. A model that
+  follows the schema never sends it.
+
+Python agents can use the SDK instead, which builds model-safe tools from `tools/list` and sends requests over
+REST: see [`PRO-CODE.md`](PRO-CODE.md).

@@ -96,3 +96,113 @@ jobs:
           cache-dependency-path: frontend/admin/package-lock.json
       - run: npm ci
       - run: npm run build
+
+  sdk-python:
+    name: Python SDK (lint, types, tests) / py${{ matrix.python-version }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.10", "3.12", "3.13"]
+    defaults:
+      run:
+        working-directory: sdk/python
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+          cache-dependency-path: sdk/python/pyproject.toml
+      - run: python -m pip install --upgrade pip
+      - run: pip install -e ".[dev]"
+      - run: ruff check .
+      - run: ruff format --check .
+      - run: mypy
+      # Unit tests, plus the contract tests against the in-memory test double.
+      - run: pytest
+
+  sdk-python-oldest:
+    name: Python SDK (oldest supported dependencies)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: sdk/python
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+      - run: python -m pip install --upgrade pip
+      # The lower bounds declared in pyproject.toml, pinned, so they stay true.
+      - run: pip install -e ".[langgraph]" pytest pytest-asyncio -c constraints-oldest.txt
+      - run: pytest
+
+  sdk-contract:
+    # The same contract tests, against the real gateway built from this commit. This is what keeps
+    # the SDK and its test double honest about what the gateway actually does.
+    name: Python SDK contract tests (real gateway)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up .NET 10 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Publish the gateway (as the Dockerfile does)
+        run: >
+          dotnet publish backend/src/AgentPermit.Gateway/AgentPermit.Gateway.csproj
+          -c Release -o "$RUNNER_TEMP/gateway" /p:UseAppHost=false
+
+      - name: Start the gateway
+        shell: bash
+        env:
+          # Standalone: in-memory storage, nothing external, admin API open (as in docker compose,
+          # minus the admin key, so the tests can also decide approvals).
+          ASPNETCORE_URLS: http://127.0.0.1:8080
+          ASPNETCORE_ENVIRONMENT: Development
+          Persistence__Provider: InMemory
+          Security__EnforceIdentityBinding: "false"
+          Simulator__BaseUrl: http://127.0.0.1:8080
+          Simulator__ExecutionKey: ci-execution-key
+        run: |
+          cd "$RUNNER_TEMP/gateway"
+          nohup dotnet AgentPermit.Gateway.dll > "$RUNNER_TEMP/gateway.log" 2>&1 &
+          for attempt in $(seq 1 60); do
+            if curl -sf http://127.0.0.1:8080/health/live > /dev/null; then
+              echo "gateway is up after $attempt attempt(s)"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "::error::the gateway did not become healthy"
+          cat "$RUNNER_TEMP/gateway.log"
+          exit 1
+
+      - name: Install the SDK
+        working-directory: sdk/python
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+
+      - name: Contract tests against the real gateway
+        working-directory: sdk/python
+        env:
+          AGENTPERMIT_TEST_GATEWAY_URL: http://127.0.0.1:8080
+          # This gateway is built for the job and thrown away, so the tests may replace its rules.
+          AGENTPERMIT_TEST_ALLOW_POLICY_PUBLISH: "1"
+        run: pytest tests/contract -v
+
+      - name: Gateway log
+        if: always()
+        shell: bash
+        run: tail -n 200 "$RUNNER_TEMP/gateway.log" || true
