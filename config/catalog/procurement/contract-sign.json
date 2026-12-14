@@ -11,7 +11,7 @@
     "required": [
       "contractId",
       "counterparty",
-      "value",
+      "amount",
       "currency"
     ],
     "properties": {

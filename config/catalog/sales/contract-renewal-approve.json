@@ -10,7 +10,7 @@
     "additionalProperties": false,
     "required": [
       "contractId",
-      "value",
+      "amount",
       "currency"
     ],
     "properties": {

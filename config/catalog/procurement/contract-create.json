@@ -10,7 +10,7 @@
     "additionalProperties": false,
     "required": [
       "counterparty",
-      "value",
+      "amount",
       "currency",
       "term"
     ],
