@@ -10,6 +10,7 @@ using AgentPermit.Gateway.Registry;
 using AgentPermit.Gateway.Simulator;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace AgentPermit.Gateway.Tests;
 
@@ -109,6 +110,16 @@ public sealed class SandboxTargetsTests
         // Only the refund simulator, as before this gateway connected sandboxes.
         var connected = await TargetsAsync(client);
         Assert.Equal(new[] { SimulatorRefundAdapter.Code }, connected.Keys.ToArray());
+    }
+
+    // Integration Health lists every connected system: a sandbox must not read like a healthy real one.
+    [Fact]
+    public async Task SandboxHealth_SaysThatNoRealSystemIsCalled()
+    {
+        var health = await new SandboxActionAdapter(NullLogger<SandboxActionAdapter>.Instance).CheckHealthAsync(CancellationToken.None);
+
+        Assert.True(health.Healthy);
+        Assert.Contains("no real system", health.Message);
     }
 
     [Fact]

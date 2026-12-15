@@ -14,6 +14,10 @@ public sealed class SandboxActionAdapter(ILogger<SandboxActionAdapter> logger) :
     public const string Code = "SANDBOX";
     public override string AdapterCode => Code;
 
+    /// <summary>Healthy by definition, and says what it is, so Integration Health cannot pass for a real system's.</summary>
+    public override Task<AdapterHealth> CheckHealthAsync(CancellationToken ct)
+        => Task.FromResult(new AdapterHealth { Healthy = true, Message = "Sandbox: actions are recorded, no real system is called." });
+
     public override Task<AdapterResult> ExecuteAsync(AdapterRequest request, CancellationToken ct)
     {
         var resourceId = "SBX-" + request.ActionRequestId.ToString("N")[..12].ToUpperInvariant();
