@@ -177,16 +177,17 @@ def test_every_catalogue_action_runs_end_to_end(backend: Backend) -> None:
     """
     if backend.is_real:
         connected = backend.targets()
-        named = sorted({item["targetSystem"].upper() for item in ALL})
-        missing = [code for code in named if not connected.get(code, {}).get("enabled")]
-        assert not missing, f"nothing is connected for {missing}: a fresh gateway connects each one to its sandbox"
+        adapters = {}
+        for code in sorted({item["targetSystem"].upper() for item in ALL}):
+            entry = connected.get(code) or {}
+            adapters[code] = str(entry.get("adapterType") or "").upper() if entry.get("enabled") else ""
         real = {
-            code: connected[code].get("adapterType")
-            for code in named
-            if str(connected[code].get("adapterType", "")).upper() not in ("SANDBOX", "REFUND_SIMULATOR")
+            code: adapter for code, adapter in adapters.items() if adapter not in ("", "SANDBOX", "REFUND_SIMULATOR")
         }
         if real:
             pytest.skip(f"this gateway has real systems connected ({real}); the actions are not run against them")
+        missing = [code for code, adapter in adapters.items() if not adapter]
+        assert not missing, f"nothing is connected for {missing}: a fresh gateway connects each one to its sandbox"
 
     problems: dict[str, str] = {}
     ran = 0
@@ -218,7 +219,7 @@ def test_an_allowed_action_with_no_connected_system_fails_cleanly(backend: Backe
     idempotency_key = key("unconnected")
 
     with backend.policy(catalog.sample_policy()):
-        with backend.disconnected(target_system):
+        with backend.disconnected(target_system) as connection:
             agent = backend.new_agent()
             # A single attempt: a server error would surface here, not be retried away.
             permit = backend.client(agent, retry=RetryPolicy(max_attempts=1))
@@ -236,4 +237,7 @@ def test_an_allowed_action_with_no_connected_system_fails_cleanly(backend: Backe
             assert again.replayed and again.outcome is Outcome.FAILED
 
         # Connected again, as it was.
-        assert backend.targets()[target_system.upper()]["enabled"] is True
+        if connection is not None:
+            again_connected = backend.targets()[target_system.upper()]
+            assert again_connected["enabled"] is True
+            assert again_connected["adapterType"] == connection["adapterType"]

@@ -137,11 +137,11 @@ class Backend:
         return {str(item.get("targetSystemCode", "")).upper(): item for item in response.json()}
 
     @contextmanager
-    def disconnected(self, target_system: str) -> Iterator[None]:
+    def disconnected(self, target_system: str) -> Iterator[dict[str, Any] | None]:
         """Leave ``target_system`` with nothing connected for the duration, then reconnect it.
 
-        Only a real gateway has connections to take away: the test double keeps every
-        target on its sandbox.
+        Yields the connection that was taken away, or None when there was none. Only a real
+        gateway has connections to take away: the test double keeps every target on its sandbox.
         """
         assert self.is_real, "the test double keeps every target on its sandbox"
         if not ALLOW_POLICY_PUBLISH:
@@ -154,7 +154,7 @@ class Backend:
             removed = self.http.delete(f"/api/admin/targets/{target_system}")
             assert removed.status_code == 204, removed.text
         try:
-            yield
+            yield before
         finally:
             if before is not None:
                 # A connection saved with no consequence class gets one from the gateway's classifier.
