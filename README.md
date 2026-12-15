@@ -100,6 +100,12 @@ curl -s http://localhost:8080/api/actions/request -H 'Content-Type: application/
 Each response carries the `decision`, `reasonCode`, and (on ALLOW) a receipt. Admin APIs
 (agents, rules, evidence) are under `/api/admin/*` with header `X-Admin-Key: dev-admin-key`.
 
+Refunds run against the built-in simulator. Every other system the action catalog names (`BANKING_CORE`,
+`HRIS`, `EHR`, ...) starts connected to a **sandbox**: once an action has a rule that allows it, it runs end
+to end, is receipted, and its result says that no real system was called. Point a target at the real system
+under **Connected systems** when you are ready (`Registry__SeedSandboxTargets=false` starts without the
+sandbox connections).
+
 To wire this into a Copilot Studio agent, see [`docs/COPILOT-STUDIO-RUNBOOK.md`](docs/COPILOT-STUDIO-RUNBOOK.md).
 
 ### The admin console
