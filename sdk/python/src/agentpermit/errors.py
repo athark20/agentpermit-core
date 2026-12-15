@@ -201,5 +201,6 @@ class ActionCancelled(ActionNotExecuted):
 class ExecutionFailed(ActionNotExecuted):
     """The action was allowed, but the target system refused or failed it.
 
-    ``reason_code`` carries the target's own code (for example ``TARGET_CALL_FAILED``).
+    ``reason_code`` carries the target's own code (for example ``TARGET_CALL_FAILED``), or
+    ``TARGET_NOT_CONNECTED`` when no system is connected for the action's target.
     """
