@@ -345,12 +345,28 @@ var app = builder.Build();
 app.UseExceptionHandler();
 app.UseStatusCodePages();
 
-// Seed the Target System Registry with the built-in refund simulator when empty (best-effort).
+// Seed the Target System Registry when it is empty (best-effort): the built-in refund simulator, and a
+// sandbox connection for every other target system the registered actions name, so each action runs end to
+// end on a fresh gateway (recorded and receipted, no real system called) until an administrator connects the
+// real one. Registry:SeedSandboxTargets=false starts with the refund simulator alone. A registry that
+// already has entries is never touched.
 try
 {
     var tsStore = app.Services.GetRequiredService<ITargetSystemStore>();
     if ((await tsStore.ListAsync(CancellationToken.None)).Count == 0)
     {
+        // Worked out before anything is written, so a failure here leaves the registry empty for the next start.
+        IReadOnlyList<TargetSystemRecord> sandboxTargets = Array.Empty<TargetSystemRecord>();
+        if (!string.Equals(app.Configuration["Registry:SeedSandboxTargets"], "false", StringComparison.OrdinalIgnoreCase))
+        {
+            // Not sandboxed: the refund simulator (connected below), and the finance targets once a business
+            // database is configured. The sandbox never stands in front of a configured real system; an
+            // administrator connects those two (adapter type SQL_FINANCE).
+            var notSandboxed = new List<string> { SimulatorRefundAdapter.Code };
+            if (!string.IsNullOrWhiteSpace(businessSqlConn)) notSandboxed.AddRange(SqlFinanceAdapter.Targets);
+            sandboxTargets = SandboxTargets.For(app.Services.GetRequiredService<IActionRegistry>().All(), notSandboxed);
+        }
+
         await tsStore.UpsertAsync(new TargetSystemRecord
         {
             TargetSystemCode = "REFUND_SIMULATOR",
@@ -361,7 +377,16 @@ try
             Enabled = true,
             AllowedActions = new[] { "Refund.Issue" }
         }, CancellationToken.None);
+        foreach (var sandboxTarget in sandboxTargets)
+            await tsStore.UpsertAsync(sandboxTarget, CancellationToken.None);
         app.Services.GetRequiredService<ITargetSystemRegistry>().Invalidate();
+
+        if (sandboxTargets.Count > 0)
+            app.Logger.Log(app.Environment.IsDevelopment() ? LogLevel.Information : LogLevel.Warning,
+                "Connected {Count} target system(s) to the sandbox adapter: {Targets}. Actions on them are " +
+                "recorded and receipted but call no real system. Point each one at its real system under " +
+                "Connected systems, or set Registry:SeedSandboxTargets=false to start without them.",
+                sandboxTargets.Count, string.Join(", ", sandboxTargets.Select(t => t.TargetSystemCode)));
     }
 }
 catch (Exception ex)

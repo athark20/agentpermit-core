@@ -17,7 +17,8 @@ public sealed class ExecutionOutcome
 /// <summary>
 /// The policy ALLOWed the action, but the target system rejected it on its own business rule (e.g. vendor
 /// on hold, invoice already paid). Distinct from a policy DENY — defense in depth at the target — and
-/// surfaced to the caller as a clean "executed: failed" result rather than a 500.
+/// surfaced to the caller as a clean "executed: failed" result rather than a 500. The same goes for an
+/// allowed action that has no system connected for its target (<see cref="ExecutionService.TargetNotConnected"/>).
 /// </summary>
 public sealed class TargetExecutionException(string code, string message) : Exception(message)
 {
@@ -37,6 +38,16 @@ public sealed class ExecutionService(
     ReceiptService receipts,
     ILogger<ExecutionService> logger)
 {
+    /// <summary>
+    /// Error code of an execution that could not start because nothing is connected for the action's target
+    /// system: no enabled entry in the Target System Registry, or one that names an adapter type this gateway
+    /// does not have. Nothing was called.
+    /// </summary>
+    public const string TargetNotConnected = "TARGET_NOT_CONNECTED";
+
+    /// <summary>Recorded as the adapter of an execution that had no adapter to run on.</summary>
+    public const string NoAdapterCode = "NOT_CONNECTED";
+
     public async Task<ExecutionOutcome> ExecuteAsync(
         ActionRequestRecord request, JsonElement parameters, string decision, string policyVersion,
         CancellationToken ct, IReadOnlyList<Guid>? approvalIds = null)
@@ -57,10 +68,13 @@ public sealed class ExecutionService(
         if (!string.Equals(recomputed, request.RequestPayloadHash, StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException("Payload hash mismatch: refusing to execute a modified request.");
 
-        // Resolve the target system → its adapter type (from the registry) → the adapter.
+        // Resolve the target system → its adapter type (from the registry) → the adapter. A target with no
+        // system connected resolves to no adapter: that is a failed execution like any other (recorded,
+        // request FAILED, nothing called), never an unhandled error that leaves the request half-way.
         var targetSystem = actions.Find(request.ActionId)?.TargetSystem ?? SimulatorRefundAdapter.Code;
-        var adapterCode = targetSystems.Find(targetSystem)?.AdapterType ?? targetSystem;
-        var adapter = adapters.Resolve(adapterCode);
+        var target = targetSystems.Find(targetSystem);
+        var adapterCode = target?.AdapterType ?? targetSystem;
+        IActionAdapter? adapter = adapters.TryResolve(adapterCode, out var resolved) ? resolved : null;
 
         // Transition the request into EXECUTING (validates the move from EXECUTION_PENDING/APPROVED).
         RequestStateMachine.EnsureCanTransition(request.Status, RequestState.Executing);
@@ -71,22 +85,27 @@ public sealed class ExecutionService(
         {
             ExecutionId = Guid.NewGuid(),
             ActionRequestId = request.ActionRequestId,
-            AdapterCode = adapter.AdapterCode,
+            AdapterCode = adapter?.AdapterCode ?? NoAdapterCode,
             Status = ExecutionStatus.Running,
             AttemptNumber = 1,
             StartedUtc = DateTimeOffset.UtcNow
         };
         await store.InsertExecutionAsync(execution, ct);
 
-        var result = await adapter.ExecuteAsync(new AdapterRequest
-        {
-            ExecutionId = execution.ExecutionId,
-            ActionRequestId = request.ActionRequestId,
-            ActionId = request.ActionId,
-            TargetSystem = targetSystem,
-            Parameters = parameters,
-            CorrelationId = request.CorrelationId
-        }, ct);
+        var result = adapter is null
+            ? AdapterResult.Fail(TargetNotConnected, target is null
+                ? $"No system is connected for target '{targetSystem}'. Nothing was executed."
+                : $"Target '{targetSystem}' is connected with adapter type '{adapterCode}', which this gateway " +
+                  "does not have. Nothing was executed.")
+            : await adapter.ExecuteAsync(new AdapterRequest
+            {
+                ExecutionId = execution.ExecutionId,
+                ActionRequestId = request.ActionRequestId,
+                ActionId = request.ActionId,
+                TargetSystem = targetSystem,
+                Parameters = parameters,
+                CorrelationId = request.CorrelationId
+            }, ct);
 
         if (result.Status != AdapterExecutionStatus.Succeeded)
         {
