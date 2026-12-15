@@ -61,6 +61,7 @@ export function Targets() {
             ))}
           </tbody>
         </table>
+        <p className="muted">A SANDBOX entry records the action and calls no real system. Edit it to point at the real one.</p>
       </section>
 
       <section className="card">
@@ -69,7 +70,8 @@ export function Targets() {
         <label>Display name<input value={form.displayName ?? ''} onChange={set('displayName')} /></label>
         <label>Adapter type
           <select value={form.adapterType} onChange={(e) => setForm({ ...form, adapterType: e.target.value })}>
-            <option>REST</option><option>DELEGATED</option><option>REFUND_SIMULATOR</option>
+            <option>REST</option><option>DELEGATED</option><option>SQL_FINANCE</option><option>GRAPH</option>
+            <option>SANDBOX</option><option>REFUND_SIMULATOR</option>
           </select>
         </label>
         <label>Base URL<input value={form.baseUrl ?? ''} onChange={set('baseUrl')} placeholder="https://… (REST endpoint or Power Automate flow URL)" /></label>

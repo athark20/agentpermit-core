@@ -180,6 +180,7 @@ jobs:
           for attempt in $(seq 1 60); do
             if curl -sf http://127.0.0.1:8080/health/live > /dev/null; then
               echo "gateway is up after $attempt attempt(s)"
+              cat "$RUNNER_TEMP/gateway.log"   # start-up: what it loaded, seeded and connected
               exit 0
             fi
             sleep 2

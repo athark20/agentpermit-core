@@ -102,17 +102,21 @@ result = permit.request_action(
 `permit.list_actions()` returns what the gateway you are talking to has registered, each with its parameter
 schema, so you can check a request before you send it (`spec.validate(parameters)`).
 
-Two things have to be in place on the gateway before an action outside the quickstart can run. Both are an
-administrator's job, and the [runbook](COPILOT-STUDIO-RUNBOOK.md) covers them:
+Two things on the gateway decide what an action outside the quickstart does. Both are an administrator's
+job, and the [runbook](COPILOT-STUDIO-RUNBOOK.md) covers them:
 
 1. **A rule.** A fresh gateway has rules for refunds only. Anything without a rule is denied (`POLICY_DENY`,
    "No rule matched; default decision applied").
 2. **A connected system.** The gateway runs an action through the system connected for its target
-   (`BANKING_CORE`, `HRIS`, `EHR` and so on, under **Settings → Connected systems**). See
-   [Current limits](#current-limits) for what an allowed request does when nothing is connected.
+   (`BANKING_CORE`, `HRIS`, `EHR` and so on, under **Settings → Connected systems**). A fresh gateway
+   connects every target the catalogue names to its **sandbox**: an allowed action is recorded and
+   receipted, comes back with an `SBX-` resource id, and its result says that no real system was called
+   (`"sandbox": true`). So a rule is all it takes to try an action end to end, and the administrator points
+   each target at the real system when it is ready. If nothing is connected for a target, an allowed
+   request comes back `FAILED` with `TARGET_NOT_CONNECTED`, and nothing runs.
 
-You do not need either to build and test your agent: the test double below starts with the same 71 actions,
-and comes with sample rules for all of them.
+You do not need a gateway to build and test your agent: the test double below starts with the same 71
+actions, and comes with sample rules for all of them.
 
 ## Reading the answer
 
@@ -129,7 +133,7 @@ a `DENY` that carries the *earlier* request's status. The SDK folds the pair int
 | `REJECTED` | An approver declined. Nothing ran. | Tell the user. |
 | `EXPIRED` | Nobody approved in time. Nothing ran. | Tell the user; a new request is needed. |
 | `CANCELLED` | Cancelled before it ran. | Tell the user. |
-| `FAILED` | Allowed, but the target system refused or failed it. | Tell the user; `reason_code` is the target's. |
+| `FAILED` | Allowed, but the target system refused or failed it, or none is connected. | Tell the user; `reason_code` says why. |
 | `UNKNOWN` | The SDK could not interpret the answer. | Treat as not done. |
 
 Anything the SDK does not recognise maps to `UNKNOWN`, never to `EXECUTED`.
@@ -352,8 +356,10 @@ depend on amounts, people and regulation that only your organisation knows. It h
 publishes, so the same rules can be loaded there. The approver roles it names (`BankingApprover`,
 `HealthcareApprover` ...) are approver groups an administrator would create.
 
-An allowed action that has no executor of its own gets a sandbox result: it is recorded and receipted, and the
-result says that no real system was called. Pass an executor to `register_action` to return your own data.
+An allowed action that has no executor of its own gets a sandbox result, as it does on a fresh gateway: it is
+recorded and receipted, and the result says that no real system was called. Pass an executor to
+`register_action` to return your own data, or to raise `TargetFailure("TARGET_NOT_CONNECTED", "...")` and see
+what your agent does when a system is not connected.
 
 [`examples/catalog_tour.py`](../sdk/python/examples/catalog_tour.py) walks all 14 domains this way. The local
 server takes the same choices:
@@ -371,7 +377,8 @@ The packaged catalogue is a copy of the files in `config/`. A test fails when th
 `python sdk/python/scripts/sync_catalog.py` refreshes the copy.
 
 What it does not do: windowed limit rules (it refuses them when a policy is set), receipt signatures, Entra,
-and connected systems (it has none, so nothing can be left unconnected). Test those against a real gateway.
+and a list of connected systems (every action runs on its sandbox or on the executor you gave it). Test those
+against a real gateway.
 
 The SDK's own [contract tests](../sdk/python/tests/contract) run the same assertions against the test double
 and, in CI, against the real gateway started from this repository. That is what keeps the two in step.
@@ -398,11 +405,9 @@ These are properties of the gateway today, visible from a pro-code agent:
 - **Polling, not push.** There is no callback when an approver decides. `wait_for_outcome` polls.
 - **Approvals expire lazily.** An approval is marked expired when someone opens it after the deadline, so a
   request can keep reporting `AWAITING_APPROVAL` past it. Use your own timeout.
-- **An allowed action needs its system connected.** If no system is connected for an action's target, the
-  gateway has nothing to run an allowed request against: it answers with a server error (HTTP 500) and leaves
-  the request at `EXECUTION_PENDING`. The SDK retries with the same key, gets that state back and reports
-  `IN_PROGRESS`, which never completes. On a fresh gateway only `Refund.Issue` has a system behind it, so
-  connect the target before you give an action an allow rule.
+- **A sandbox result is not the real thing.** Until an administrator connects the real system for a target,
+  an allowed action on it succeeds against the sandbox. Check `result.result` for `"sandbox": true` (or the
+  `SBX-` resource id) before you tell anyone that something real happened.
 - **An agent cannot see an action's domain or risk.** The action list an agent can read carries each action's
   id, description and parameter schema, not its domain or consequence tier. Choose an agent's actions by id.
 - **The agent is not told how many approvers a request needs.** It sees `PENDING_APPROVAL` and the rule's

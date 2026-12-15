@@ -15,6 +15,9 @@ public sealed class SqlFinanceAdapter(string? connectionString, ILogger<SqlFinan
     public const string Code = "SQL_FINANCE";
     public override string AdapterCode => Code;
 
+    /// <summary>The target systems this adapter serves once the business database is configured.</summary>
+    public static readonly IReadOnlyList<string> Targets = new[] { "FINANCE_READ", "FINANCE_AP" };
+
     private bool Configured => !string.IsNullOrWhiteSpace(connectionString);
 
     private SqlConnection Open()

@@ -21,9 +21,14 @@ then also need ``Teams__AllowWorkflowDecisions=true`` on the gateway, because th
 shared key alone may not decide them.
 
 A few tests replace the gateway's active policy for their duration and put it back
-afterwards. Against a real gateway they are skipped unless
-``AGENTPERMIT_TEST_ALLOW_POLICY_PUBLISH=1`` says the gateway is one whose rules may be
-overwritten. CI sets it for the gateway it builds and throws away.
+afterwards; one of them also disconnects a target system and reconnects it. Against a
+real gateway they are skipped unless ``AGENTPERMIT_TEST_ALLOW_POLICY_PUBLISH=1`` says the
+gateway is one whose rules and connected systems may be changed. CI sets it for the
+gateway it builds and throws away.
+
+One test runs every catalogue action to the end. It does that only where each target
+system is connected to the gateway's sandbox (how a fresh gateway starts), and is skipped
+on a gateway that has a real system connected.
 """
 
 from __future__ import annotations
@@ -123,6 +128,40 @@ class Backend:
             restore.update({name: before[name] for name in ("effectiveFrom", "effectiveTo") if before.get(name)})
             restored = self.http.post("/api/policies/publish", json=restore)
             assert restored.status_code == 200, restored.text
+
+    def targets(self) -> dict[str, dict[str, Any]]:
+        """The systems connected on a real gateway, by target system code in upper case."""
+        assert self.is_real, "the test double has no list of connected systems"
+        response = self.http.get("/api/admin/targets")
+        assert response.status_code == 200, response.text
+        return {str(item.get("targetSystemCode", "")).upper(): item for item in response.json()}
+
+    @contextmanager
+    def disconnected(self, target_system: str) -> Iterator[dict[str, Any] | None]:
+        """Leave ``target_system`` with nothing connected for the duration, then reconnect it.
+
+        Yields the connection that was taken away, or None when there was none. Only a real
+        gateway has connections to take away: the test double keeps every target on its sandbox.
+        """
+        assert self.is_real, "the test double keeps every target on its sandbox"
+        if not ALLOW_POLICY_PUBLISH:
+            pytest.skip(
+                "this test disconnects a target system; set AGENTPERMIT_TEST_ALLOW_POLICY_PUBLISH=1 "
+                "when the gateway is a throwaway one"
+            )
+        before = self.targets().get(target_system.upper())
+        if before is not None:
+            removed = self.http.delete(f"/api/admin/targets/{target_system}")
+            assert removed.status_code == 204, removed.text
+        try:
+            yield before
+        finally:
+            if before is not None:
+                # A connection saved with no consequence class gets one from the gateway's classifier.
+                # LOW is the mildest, so it leaves each action's own class in force, as having none did.
+                restore = {**before, "consequenceTier": before.get("consequenceTier") or "LOW"}
+                restored = self.http.put(f"/api/admin/targets/{target_system}", json=restore)
+                assert restored.status_code == 200, restored.text
 
     def close(self) -> None:
         for client in self.clients:

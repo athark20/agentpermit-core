@@ -30,7 +30,8 @@ Do these once per environment before makers start.
 3. **Write the rules** → **Rules**. Pick the action(s) from the catalog (grouped by domain), set the
    condition and outcome (Allow / Ask me first / Stop it). Anything with no rule is denied by default.
 4. **(Pattern B / to execute)** Map the action's target system (`BANKING_CORE`, `HRIS`, `ERP_FINANCE`, …)
-   to the customer's real system under **Settings → Connected systems**.
+   to the customer's real system under **Settings → Connected systems**. A fresh gateway starts with each
+   one on the **sandbox** (adapter `SANDBOX`): actions run and are receipted, but no real system is called.
 5. **(Zero-bypass)** Use **App connections (DLP)** to block the agent from reaching the target with raw
    connectors, so it *must* come through AgentPermit. Governance you can bypass isn't governance.
 

@@ -103,6 +103,10 @@ A fresh gateway, real or test double, has rules for refunds only and denies ever
 rule. `catalog.sample_policy()` is a set of rules for trying things: LOW and MEDIUM actions run, HIGH needs one
 approver, CRITICAL needs two. `python examples/catalog_tour.py` runs every domain.
 
+An allowed action then runs against a sandbox, on both: it is receipted, and its result says that no real
+system was called (`"sandbox": true`). On a gateway, an administrator connects the real system for each
+target; an action whose target has nothing connected comes back `FAILED` with `TARGET_NOT_CONNECTED`.
+
 ## What the client guarantees
 
 - **Fail closed.** A network error, an HTTP error or an answer it cannot read is an exception. Only an explicit
